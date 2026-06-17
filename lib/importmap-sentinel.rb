@@ -1,0 +1,6 @@
+require "importmap/sentinel/version"
+require "importmap/sentinel/map"
+require "importmap/sentinel/health_checker"
+require "importmap/sentinel/resolver"
+require "importmap/sentinel/helper"
+require "importmap/sentinel/railtie"
