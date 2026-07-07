@@ -7,7 +7,7 @@ module Importmap
         @sentinel_candidates ||= {}
         if candidates.any?
           @sentinel_candidates[name] = candidates
-          super(name, to: to || candidates.first, preload: preload, integrity: integrity)
+          super(name, to: to || candidate_url(candidates.first), preload: preload, integrity: integrity)
         else
           super(name, to: to, preload: preload, integrity: integrity)
         end
@@ -15,6 +15,12 @@ module Importmap
 
       def sentinel_candidates
         @sentinel_candidates ||= {}
+      end
+
+      private
+
+      def candidate_url(candidate)
+        candidate.is_a?(Hash) ? candidate[:url] : candidate
       end
     end
   end

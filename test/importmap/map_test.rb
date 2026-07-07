@@ -46,6 +46,43 @@ class Importmap::MapTest < Minitest::Test
     assert_empty @map.sentinel_candidates
   end
 
+  def test_pin_with_hash_candidates_uses_url_as_default_path
+    @map.pin "lit", candidates: [
+      { url: "https://cdn.jsdelivr.net/npm/lit@3/index.js", integrity: "sha384-aaa" },
+      { url: "https://esm.sh/lit@3", integrity: "sha384-bbb" }
+    ]
+
+    assert_equal "https://cdn.jsdelivr.net/npm/lit@3/index.js", @map.packages["lit"].path
+  end
+
+  def test_pin_with_hash_candidates_stores_them_unchanged
+    candidates = [
+      { url: "https://cdn.jsdelivr.net/npm/lit@3/index.js", integrity: "sha384-aaa" },
+      { url: "https://esm.sh/lit@3", integrity: "sha384-bbb" }
+    ]
+    @map.pin "lit", candidates: candidates
+
+    assert_equal candidates, @map.sentinel_candidates["lit"]
+  end
+
+  def test_pin_with_mixed_string_and_hash_candidates_uses_first_entrys_url
+    @map.pin "lit", candidates: [
+      "https://cdn.jsdelivr.net/npm/lit@3/index.js",
+      { url: "https://esm.sh/lit@3", integrity: "sha384-bbb" }
+    ]
+
+    assert_equal "https://cdn.jsdelivr.net/npm/lit@3/index.js", @map.packages["lit"].path
+  end
+
+  def test_pin_with_hash_first_and_string_second_candidate_uses_hash_url
+    @map.pin "lit", candidates: [
+      { url: "https://esm.sh/lit@3", integrity: "sha384-bbb" },
+      "https://cdn.jsdelivr.net/npm/lit@3/index.js"
+    ]
+
+    assert_equal "https://esm.sh/lit@3", @map.packages["lit"].path
+  end
+
   def test_mixed_pins_coexist
     @map.pin "lit", candidates: [
       "https://cdn.jsdelivr.net/npm/lit@3/index.js",
