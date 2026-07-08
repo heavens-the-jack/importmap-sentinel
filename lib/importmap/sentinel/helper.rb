@@ -18,6 +18,7 @@ module Importmap
         merged["integrity"] = merged_integrity unless merged_integrity.empty?
 
         tags = [
+          sentinel_shim_tag,
           javascript_inline_importmap_tag(JSON.generate(merged)),
           (sentinel_candidate_urls_tag(cdn_overrides) if cdn_overrides.any?),
           javascript_importmap_module_preload_tags(map, entry_point: entry_point),
@@ -28,6 +29,13 @@ module Importmap
       end
 
       private
+
+      def sentinel_shim_tag
+        tag.script(
+          Importmap::Sentinel::Shim::SOURCE.html_safe,
+          nonce: request&.content_security_policy_nonce
+        )
+      end
 
       def sentinel_candidate_urls_tag(cdn_overrides)
         tag.script(

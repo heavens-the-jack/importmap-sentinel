@@ -153,6 +153,15 @@ class Importmap::Sentinel::HelperTest < Minitest::Test
 
     output = @view.javascript_importmap_tags_with_fallback(map: @map, checker: @checker)
 
-    refute_includes output, "data-importmap-sentinel-candidates"
+    refute_includes output, 'data-importmap-sentinel-candidates="true"'
+  end
+
+  def test_output_contains_shim_script
+    @map.pin "lit", to: "https://cdn.jsdelivr.net/npm/lit@3/index.js"
+
+    output = @view.javascript_importmap_tags_with_fallback(map: @map, checker: @checker)
+
+    assert_includes output, "window.ImportmapSentinel"
+    assert_includes output, "reportEntryFailure"
   end
 end

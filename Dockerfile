@@ -8,9 +8,10 @@ RUN apt-get update && apt-get install -y \
   libyaml-dev \
   libssl-dev \
   zlib1g-dev \
+  nodejs \
   && rm -rf /var/lib/apt/lists/*
 
-COPY Gemfile importmap-sentinel.gemspec ./
+COPY Gemfile Gemfile.lock importmap-sentinel.gemspec ./
 COPY lib/importmap/sentinel/version.rb lib/importmap/sentinel/version.rb
 
 RUN bundle install

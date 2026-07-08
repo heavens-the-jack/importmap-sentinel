@@ -7,4 +7,11 @@ Rake::TestTask.new(:test) do |t|
   t.test_files = FileList["test/**/*_test.rb"]
 end
 
-task default: :test
+namespace :test do
+  desc "Run JS shim tests (node:test)"
+  task :js do
+    sh "node --test test/js"
+  end
+end
+
+task default: [:test, "test:js"]
