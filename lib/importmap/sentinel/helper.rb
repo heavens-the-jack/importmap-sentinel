@@ -8,18 +8,43 @@ module Importmap
         map: Rails.application.importmap,
         checker: Importmap::Sentinel::HealthChecker.new
       )
-        normal_imports = JSON.parse(map.to_json(resolver: self))["imports"]
+        normal_map = JSON.parse(map.to_json(resolver: self))
 
         resolver      = Importmap::Sentinel::Resolver.new(map, checker: checker)
         cdn_overrides = resolver.resolve.select { |name, _| map.sentinel_candidates[name]&.any? }
 
-        merged_json = JSON.generate({ "imports" => normal_imports.merge(cdn_overrides) })
+        merged = { "imports" => normal_map["imports"].merge(cdn_overrides) }
+        merged_integrity = (normal_map["integrity"] || {}).merge(resolver.resolve_integrity)
+        merged["integrity"] = merged_integrity unless merged_integrity.empty?
 
-        safe_join [
-          javascript_inline_importmap_tag(merged_json),
+        tags = [
+          javascript_inline_importmap_tag(JSON.generate(merged)),
+          (sentinel_candidate_urls_tag(cdn_overrides) if cdn_overrides.any?),
           javascript_importmap_module_preload_tags(map, entry_point: entry_point),
-          javascript_import_module_tag(entry_point)
-        ], "\n"
+          sentinel_entry_point_tag(entry_point)
+        ].compact
+
+        safe_join(tags, "\n")
+      end
+
+      private
+
+      def sentinel_candidate_urls_tag(cdn_overrides)
+        tag.script(
+          JSON.generate(cdn_overrides).html_safe,
+          type: "application/json",
+          nonce: request&.content_security_policy_nonce,
+          data: { importmap_sentinel_candidates: true }
+        )
+      end
+
+      def sentinel_entry_point_tag(entry_point)
+        tag.script(
+          %(import "#{entry_point}").html_safe,
+          type: "module",
+          onerror: "ImportmapSentinel.reportEntryFailure(event, #{JSON.generate(entry_point)})",
+          nonce: request&.content_security_policy_nonce
+        )
       end
     end
   end

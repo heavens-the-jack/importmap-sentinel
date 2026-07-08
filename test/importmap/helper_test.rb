@@ -3,6 +3,7 @@ require "test_helper"
 class Importmap::Sentinel::HelperTest < Minitest::Test
   class FakeView
     include Importmap::Sentinel::Helper
+    include ActionView::Helpers::TagHelper
 
     def path_to_asset(path)
       "/assets/#{path}"
@@ -19,10 +20,6 @@ class Importmap::Sentinel::HelperTest < Minitest::Test
     def javascript_importmap_module_preload_tags(map, entry_point:)
       map.preloaded_module_packages(resolver: self, entry_point: entry_point).keys
          .map { |path| %(<link rel="modulepreload" href="#{path}">) }.join("\n")
-    end
-
-    def javascript_import_module_tag(entry_point)
-      %(<script type="module">import "#{entry_point}"</script>)
     end
 
     def safe_join(array, sep = "")
@@ -97,6 +94,65 @@ class Importmap::Sentinel::HelperTest < Minitest::Test
     output = @view.javascript_importmap_tags_with_fallback("application", map: @map, checker: @checker)
 
     assert_includes output, '<link rel="modulepreload" href="/assets/application.js">'
-    assert_includes output, '<script type="module">import "application"</script>'
+    assert_includes output, '<script type="module"'
+    assert_includes output, 'import "application"'
+  end
+
+  def test_entry_point_tag_has_onerror_reporting_hook
+    @map.pin "application"
+
+    output = @view.javascript_importmap_tags_with_fallback("application", map: @map, checker: @checker)
+
+    assert_includes output, 'onerror="ImportmapSentinel.reportEntryFailure(event, &quot;application&quot;)"'
+  end
+
+  def test_output_contains_integrity_section_for_candidates
+    @map.pin "lit", candidates: [
+      { url: "https://cdn.jsdelivr.net/npm/lit@3/index.js", integrity: "sha384-aaa" },
+      { url: "https://esm.sh/lit@3", integrity: "sha384-bbb" }
+    ]
+
+    alive = { "https://cdn.jsdelivr.net/npm/lit@3/index.js" => false, "https://esm.sh/lit@3" => true }
+    @checker.stub(:alive?, ->(url) { alive[url] }) do
+      output   = @view.javascript_importmap_tags_with_fallback(map: @map, checker: @checker)
+      json_str = output[/<script type="importmap">(.*?)<\/script>/m, 1]
+      parsed   = JSON.parse(json_str)
+
+      assert_equal({ "https://esm.sh/lit@3" => "sha384-bbb" }, parsed["integrity"])
+    end
+  end
+
+  def test_output_omits_integrity_key_when_no_integrity_present
+    @map.pin "lit", to: "https://cdn.jsdelivr.net/npm/lit@3/index.js"
+
+    output   = @view.javascript_importmap_tags_with_fallback(map: @map, checker: @checker)
+    json_str = output[/<script type="importmap">(.*?)<\/script>/m, 1]
+    parsed   = JSON.parse(json_str)
+
+    refute parsed.key?("integrity")
+  end
+
+  def test_output_contains_candidate_urls_json_when_candidates_present
+    @map.pin "lit", candidates: [
+      "https://cdn.jsdelivr.net/npm/lit@3/index.js",
+      "https://esm.sh/lit@3"
+    ]
+
+    alive = { "https://cdn.jsdelivr.net/npm/lit@3/index.js" => false, "https://esm.sh/lit@3" => true }
+    @checker.stub(:alive?, ->(url) { alive[url] }) do
+      output = @view.javascript_importmap_tags_with_fallback(map: @map, checker: @checker)
+
+      assert_includes output, 'data-importmap-sentinel-candidates="true"'
+      json_str = output[/data-importmap-sentinel-candidates="true">(.*?)<\/script>/m, 1]
+      assert_equal({ "lit" => "https://esm.sh/lit@3" }, JSON.parse(json_str))
+    end
+  end
+
+  def test_output_omits_candidate_urls_tag_when_no_candidates
+    @map.pin "lit", to: "https://cdn.jsdelivr.net/npm/lit@3/index.js"
+
+    output = @view.javascript_importmap_tags_with_fallback(map: @map, checker: @checker)
+
+    refute_includes output, "data-importmap-sentinel-candidates"
   end
 end
