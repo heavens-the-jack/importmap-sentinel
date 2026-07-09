@@ -13,15 +13,16 @@ module Importmap
         resolver      = Importmap::Sentinel::Resolver.new(map, checker: checker)
         cdn_overrides = resolver.resolve.select { |name, _| map.sentinel_candidates[name]&.any? }
 
+        cdn_integrity = resolver.resolve_integrity
         merged = { "imports" => normal_map["imports"].merge(cdn_overrides) }
-        merged_integrity = (normal_map["integrity"] || {}).merge(resolver.resolve_integrity)
+        merged_integrity = (normal_map["integrity"] || {}).merge(cdn_integrity)
         merged["integrity"] = merged_integrity unless merged_integrity.empty?
 
         tags = [
           sentinel_shim_tag,
           javascript_inline_importmap_tag(JSON.generate(merged)),
           (sentinel_candidate_urls_tag(cdn_overrides) if cdn_overrides.any?),
-          javascript_importmap_module_preload_tags(map, entry_point: entry_point),
+          sentinel_module_preload_tags(map, entry_point, cdn_overrides, cdn_integrity),
           sentinel_entry_point_tag(entry_point)
         ].compact
 
@@ -29,6 +30,19 @@ module Importmap
       end
 
       private
+
+      def sentinel_module_preload_tags(map, entry_point, cdn_overrides, cdn_integrity)
+        packages = map.preloaded_module_packages(resolver: self, entry_point: entry_point, cache_key: entry_point)
+
+        tags = packages.map do |resolved_path, package|
+          href      = cdn_overrides[package.name] || resolved_path
+          integrity = cdn_overrides.key?(package.name) ? cdn_integrity[href] : package.integrity
+
+          tag.link(rel: "modulepreload", href: href, integrity: integrity, nonce: request&.content_security_policy_nonce)
+        end
+
+        safe_join(tags, "\n")
+      end
 
       def sentinel_shim_tag
         tag.script(

@@ -17,11 +17,6 @@ class Importmap::Sentinel::HelperTest < Minitest::Test
       %(<script type="importmap">#{json}</script>)
     end
 
-    def javascript_importmap_module_preload_tags(map, entry_point:)
-      map.preloaded_module_packages(resolver: self, entry_point: entry_point).keys
-         .map { |path| %(<link rel="modulepreload" href="#{path}">) }.join("\n")
-    end
-
     def safe_join(array, sep = "")
       array.join(sep)
     end
@@ -163,5 +158,34 @@ class Importmap::Sentinel::HelperTest < Minitest::Test
 
     assert_includes output, "window.ImportmapSentinel"
     assert_includes output, "reportEntryFailure"
+  end
+
+  def test_module_preload_tag_uses_resolved_candidate_url_not_dead_first_candidate
+    @map.pin "lit", candidates: [
+      "https://cdn.jsdelivr.net/npm/lit@3/index.js",
+      "https://esm.sh/lit@3"
+    ]
+
+    alive = { "https://cdn.jsdelivr.net/npm/lit@3/index.js" => false, "https://esm.sh/lit@3" => true }
+    @checker.stub(:alive?, ->(url) { alive[url] }) do
+      output = @view.javascript_importmap_tags_with_fallback(map: @map, checker: @checker)
+
+      assert_includes output, '<link rel="modulepreload" href="https://esm.sh/lit@3">'
+      refute_includes output, '<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/lit@3/index.js">'
+    end
+  end
+
+  def test_module_preload_tag_includes_integrity_for_resolved_candidate
+    @map.pin "lit", candidates: [
+      { url: "https://cdn.jsdelivr.net/npm/lit@3/index.js", integrity: "sha384-aaa" },
+      { url: "https://esm.sh/lit@3", integrity: "sha384-bbb" }
+    ]
+
+    alive = { "https://cdn.jsdelivr.net/npm/lit@3/index.js" => false, "https://esm.sh/lit@3" => true }
+    @checker.stub(:alive?, ->(url) { alive[url] }) do
+      output = @view.javascript_importmap_tags_with_fallback(map: @map, checker: @checker)
+
+      assert_includes output, 'href="https://esm.sh/lit@3" integrity="sha384-bbb"'
+    end
   end
 end
