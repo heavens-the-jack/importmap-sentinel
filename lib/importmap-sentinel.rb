@@ -1,5 +1,6 @@
 require "importmap/sentinel/version"
 require "importmap/sentinel/map"
+require "importmap/sentinel/failure_reporter"
 require "importmap/sentinel/health_checker"
 require "importmap/sentinel/resolver"
 require "importmap/sentinel/shim"

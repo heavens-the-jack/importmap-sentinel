@@ -6,11 +6,14 @@ module Importmap
     class HealthChecker
       DEFAULT_TIMEOUT = 3
 
-      def initialize(timeout: DEFAULT_TIMEOUT)
+      def initialize(timeout: DEFAULT_TIMEOUT, reporter: FailureReporter.new)
         @timeout = timeout
+        @reporter = reporter
       end
 
       def alive?(url)
+        return false if @reporter.reported?(url)
+
         head_request(url).code.to_i < 400
       rescue
         false

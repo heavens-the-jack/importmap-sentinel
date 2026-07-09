@@ -69,4 +69,31 @@ class Importmap::Sentinel::HealthCheckerTest < Minitest::Test
   def test_default_timeout_is_3_seconds
     assert_equal 3, @checker.instance_variable_get(:@timeout)
   end
+
+  def test_alive_returns_false_without_hitting_network_when_reported
+    reporter = Minitest::Mock.new
+    reporter.expect :reported?, true, ["https://cdn.jsdelivr.net/npm/lit@3/index.js"]
+    checker = Importmap::Sentinel::HealthChecker.new(reporter: reporter)
+
+    checker.stub(:head_request, ->(_url) { raise "head_request should not be called" }) do
+      refute checker.alive?("https://cdn.jsdelivr.net/npm/lit@3/index.js")
+    end
+
+    reporter.verify
+  end
+
+  def test_alive_checks_network_when_not_reported
+    reporter = Minitest::Mock.new
+    reporter.expect :reported?, false, ["https://cdn.jsdelivr.net/npm/lit@3/index.js"]
+    mock_response = Minitest::Mock.new
+    mock_response.expect :code, "200"
+    checker = Importmap::Sentinel::HealthChecker.new(reporter: reporter)
+
+    checker.stub(:head_request, mock_response) do
+      assert checker.alive?("https://cdn.jsdelivr.net/npm/lit@3/index.js")
+    end
+
+    reporter.verify
+    mock_response.verify
+  end
 end
