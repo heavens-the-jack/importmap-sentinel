@@ -12,7 +12,10 @@ module Importmap
       def report(urls)
         return unless @cache
 
-        Array(urls).each { |url| @cache.write(cache_key(url), true, expires_in: @ttl) }
+        Array(urls).each do |url|
+          @cache.write(cache_key(url), true, expires_in: @ttl)
+          @cache.delete(HealthChecker::SUCCESS_CACHE_KEY_PREFIX + url)
+        end
       end
 
       def reported?(url)

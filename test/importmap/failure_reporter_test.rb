@@ -38,4 +38,13 @@ class Importmap::Sentinel::FailureReporterTest < Minitest::Test
 
     refute reporter.reported?("https://cdn.jsdelivr.net/npm/lit@3/index.js")
   end
+
+  def test_report_deletes_success_cache_for_reported_url
+    url = "https://esm.sh/@codemirror/state@6"
+    @cache.write(Importmap::Sentinel::HealthChecker::SUCCESS_CACHE_KEY_PREFIX + url, true)
+
+    @reporter.report(url)
+
+    refute @cache.exist?(Importmap::Sentinel::HealthChecker::SUCCESS_CACHE_KEY_PREFIX + url)
+  end
 end
