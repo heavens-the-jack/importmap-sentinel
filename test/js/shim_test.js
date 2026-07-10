@@ -14,6 +14,7 @@ function buildContext({ candidates = {}, csrfToken = "token123" } = {}) {
   const sentBeacons = [];
   const dispatchedEvents = [];
   let reloadCount = 0;
+  const eventListeners = {};
 
   const sessionStorage = {
     getItem: (key) => (key in store ? store[key] : null),
@@ -52,6 +53,10 @@ function buildContext({ candidates = {}, csrfToken = "token123" } = {}) {
     dispatchEvent: (event) => {
       dispatchedEvents.push(event);
     },
+    addEventListener: (type, handler) => {
+      eventListeners[type] = eventListeners[type] || [];
+      eventListeners[type].push(handler);
+    },
   };
 
   const sandbox = {
@@ -62,6 +67,7 @@ function buildContext({ candidates = {}, csrfToken = "token123" } = {}) {
     window: windowStub,
     FormData,
     CustomEvent,
+    TypeError,
   };
 
   vm.createContext(sandbox);
@@ -73,6 +79,9 @@ function buildContext({ candidates = {}, csrfToken = "token123" } = {}) {
     sentBeacons,
     dispatchedEvents,
     reloadCount: () => reloadCount,
+    triggerEvent: (type, event) => {
+      (eventListeners[type] || []).forEach((fn) => fn(event));
+    },
   };
 }
 
@@ -155,4 +164,89 @@ test("keeps retry counters independent per entry point", () => {
   ctx.sandbox.window.ImportmapSentinel.reportEntryFailure({}, "admin");
 
   assert.equal(ctx.reloadCount(), 3);
+});
+
+test("captures module load failure via unhandledrejection when candidates are set", () => {
+  const ctx = buildContext({ candidates: { "@codemirror/state": "https://esm.sh/@codemirror/state@6" } });
+
+  const error = new TypeError("Failed to fetch dynamically imported module: https://esm.sh/@codemirror/state@6");
+  ctx.triggerEvent("unhandledrejection", { reason: error });
+
+  assert.equal(ctx.sentBeacons.length, 1);
+  assert.equal(ctx.reloadCount(), 1);
+});
+
+test("captures Firefox-style module specifier resolution error", () => {
+  const ctx = buildContext({ candidates: { "@codemirror/state": "https://esm.sh/@codemirror/state@6" } });
+
+  const error = new TypeError('error resolving module specifier "@codemirror/state"');
+  ctx.triggerEvent("unhandledrejection", { reason: error });
+
+  assert.equal(ctx.sentBeacons.length, 1);
+  assert.equal(ctx.reloadCount(), 1);
+});
+
+test("captures network error variant from Safari", () => {
+  const ctx = buildContext({ candidates: { "@codemirror/state": "https://esm.sh/@codemirror/state@6" } });
+
+  const error = new TypeError("A network error occurred.");
+  ctx.triggerEvent("unhandledrejection", { reason: error });
+
+  assert.equal(ctx.sentBeacons.length, 1);
+  assert.equal(ctx.reloadCount(), 1);
+});
+
+test("ignores unhandledrejection when no candidates are configured", () => {
+  const ctx = buildContext({ candidates: {} });
+
+  const error = new TypeError("Failed to fetch dynamically imported module: https://esm.sh/@codemirror/state@6");
+  ctx.triggerEvent("unhandledrejection", { reason: error });
+
+  assert.equal(ctx.sentBeacons.length, 0);
+  assert.equal(ctx.reloadCount(), 0);
+});
+
+test("ignores unhandledrejection for non-module errors", () => {
+  const ctx = buildContext({ candidates: { "@codemirror/state": "https://esm.sh/@codemirror/state@6" } });
+
+  const error = new TypeError("Cannot read properties of undefined");
+  ctx.triggerEvent("unhandledrejection", { reason: error });
+
+  assert.equal(ctx.sentBeacons.length, 0);
+  assert.equal(ctx.reloadCount(), 0);
+});
+
+test("ignores unhandledrejection for non-TypeError errors", () => {
+  const ctx = buildContext({ candidates: { "@codemirror/state": "https://esm.sh/@codemirror/state@6" } });
+
+  const error = new Error("Something went wrong");
+  ctx.triggerEvent("unhandledrejection", { reason: error });
+
+  assert.equal(ctx.sentBeacons.length, 0);
+  assert.equal(ctx.reloadCount(), 0);
+});
+
+test("does not treat a generic fetch API failure as a CDN module error", () => {
+  const ctx = buildContext({ candidates: { "@codemirror/state": "https://esm.sh/@codemirror/state@6" } });
+
+  // アプリ側の通常の fetch() API 呼び出し失敗（例: fetch('/api/...') の catch し忘れ）
+  const error = new TypeError("Failed to fetch");
+  ctx.triggerEvent("unhandledrejection", { reason: error });
+
+  assert.equal(ctx.sentBeacons.length, 0);
+  assert.equal(ctx.reloadCount(), 0);
+});
+
+test("respects retry limit across onerror and unhandledrejection", () => {
+  const ctx = buildContext({ candidates: { "@codemirror/state": "https://esm.sh/@codemirror/state@6" } });
+
+  ctx.sandbox.window.ImportmapSentinel.reportEntryFailure({}, "application");
+  ctx.sandbox.window.ImportmapSentinel.reportEntryFailure({}, "application");
+
+  const error = new TypeError("Failed to fetch dynamically imported module");
+  ctx.triggerEvent("unhandledrejection", { reason: error });
+
+  assert.equal(ctx.reloadCount(), 2);
+  assert.equal(ctx.dispatchedEvents.length, 1);
+  assert.equal(ctx.dispatchedEvents[0].type, "importmap-sentinel:give-up");
 });
